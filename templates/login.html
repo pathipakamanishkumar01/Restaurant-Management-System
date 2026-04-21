@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="center-page">
+  <div class="card login-card">
+    <h1 class="text-center serif">Welcome</h1>
+    <p class="text-muted text-center mb-4">Sign in to your account</p>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('customer',this)">Customer</button>
+      <button class="tab-btn" onclick="switchTab('staff',this)">Staff</button>
+      <button class="tab-btn" onclick="switchTab('admin',this)">Admin</button>
+    </div>
+
+    <!-- Customer Form -->
+    <div id="tab-customer" class="tab-content">
+      <div class="form-group">
+        <label>Name</label>
+        <input type="text" id="c-user" placeholder="anjali / rahul / priya / amit" class="input">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="c-pass" placeholder="cafe123" class="input" autocomplete="current-password">
+      </div>
+      <div class="form-group">
+        <label>Table Number</label>
+        <select id="c-table" class="input">
+          <option value="">Select your table</option>
+          {% for i in range(1,13) %}<option value="{{ i }}">Table {{ i }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-primary w-full mt-2" onclick="doLogin('customer')">Sign In</button>
+    </div>
+
+    <!-- Staff Form -->
+    <div id="tab-staff" class="tab-content hidden">
+      <div class="form-group">
+        <label>Staff ID</label>
+        <input type="text" id="s-user" placeholder="chef01 / waiter01 / waiter02" class="input">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="s-pass" placeholder="staff123" class="input" autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary w-full mt-2" onclick="doLogin('staff')">Sign In</button>
+    </div>
+
+    <!-- Admin Form -->
+    <div id="tab-admin" class="tab-content hidden">
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" id="a-user" placeholder="admin / manish" class="input">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="a-pass" placeholder="admin123" class="input" autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary w-full mt-2" onclick="doLogin('admin')">Sign In</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let currentRole = 'customer';
+function switchTab(role, btn) {
+  currentRole = role;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+  document.getElementById('tab-' + role).classList.remove('hidden');
+}
+function doLogin(role) {
+  const map = {customer:['c-user','c-pass'],staff:['s-user','s-pass'],admin:['a-user','a-pass']};
+  const [uid, pid] = map[role];
+  const username = document.getElementById(uid).value.trim();
+  const password = document.getElementById(pid).value;
+  const table = role==='customer' ? document.getElementById('c-table').value : undefined;
+  if (!username || !password) { showToast('Please fill all fields', 'error'); return; }
+  if (role==='customer' && !table) { showToast('Please select a table', 'error'); return; }
+  const body = {role, username, password};
+  if (table) body.table = table;
+  api('/api/auth/login', {method:'POST', body: JSON.stringify(body)})
+    .then(data => {
+      if (data.error) { showToast(data.error, 'error'); return; }
+      if (data.role==='admin') location.href='/admin';
+      else if (data.role==='staff') location.href='/staff';
+      else location.href='/customer';
+    })
+    .catch(() => showToast('Login failed', 'error'));
+}
+</script>
+{% endblock %}

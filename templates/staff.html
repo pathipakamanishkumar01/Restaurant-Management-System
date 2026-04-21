@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container">
+  <div class="page-header">
+    <div>
+      <h1 class="serif">Staff Dashboard</h1>
+      <p class="text-muted">{{ staff_role }} — {{ name }}</p>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-outline" onclick="checkIn()">Check In</button>
+      <button class="btn btn-secondary" onclick="checkOut()">Check Out</button>
+    </div>
+  </div>
+
+  <div class="tabs mb-4">
+    <button class="tab-btn active" onclick="switchTab('orders',this)">Live Orders</button>
+    <button class="tab-btn" onclick="switchTab('inventory',this)">Inventory</button>
+  </div>
+
+  <div id="tab-orders">
+    <div class="kanban">
+      <div class="kanban-col">
+        <div class="kanban-header danger-bg">
+          <span>🕐 New Orders</span><span id="pending-count" class="badge badge-danger">0</span>
+        </div>
+        <div id="col-pending"></div>
+      </div>
+      <div class="kanban-col">
+        <div class="kanban-header primary-bg">
+          <span>☕ Preparing</span><span id="preparing-count" class="badge">0</span>
+        </div>
+        <div id="col-preparing"></div>
+      </div>
+      <div class="kanban-col">
+        <div class="kanban-header muted-bg">
+          <span>✓ Served</span><span id="served-count" class="badge badge-outline">0</span>
+        </div>
+        <div id="col-served"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-inventory" class="hidden">
+    <div id="inv-grid" class="inv-grid"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-orders').classList.toggle('hidden', tab!=='orders');
+  document.getElementById('tab-inventory').classList.toggle('hidden', tab!=='inventory');
+  if (tab==='inventory') loadInventory();
+}
+
+function loadOrders() {
+  api('/api/orders').then(orders => {
+    const pending = orders.filter(o=>o.status==='pending');
+    const preparing = orders.filter(o=>o.status==='preparing');
+    const served = orders.filter(o=>o.status==='served');
+    document.getElementById('pending-count').textContent = pending.length;
+    document.getElementById('preparing-count').textContent = preparing.length;
+    document.getElementById('served-count').textContent = served.length;
+
+    document.getElementById('col-pending').innerHTML = pending.map(o => `
+      <div class="kanban-card border-danger">
+        <div class="kanban-card-title">Table ${o.table} <span class="text-muted">#${o.id}</span></div>
+        <div class="kanban-card-items">${o.items.map(i=>`${i.qty}x ${i.name}`).join('<br>')}</div>
+        ${o.specialNotes?`<div class="note">"${o.specialNotes}"</div>`:''}
+        <button class="btn btn-primary w-full mt-2" onclick="setStatus(${o.id},'preparing')">Start Preparing</button>
+      </div>`).join('');
+
+    document.getElementById('col-preparing').innerHTML = preparing.map(o => `
+      <div class="kanban-card border-primary">
+        <div class="kanban-card-title">Table ${o.table} <span class="text-muted">#${o.id}</span></div>
+        <div class="kanban-card-items text-muted">${o.items.map(i=>`${i.qty}x ${i.name}`).join('<br>')}</div>
+        <button class="btn btn-secondary w-full mt-2" onclick="setStatus(${o.id},'served')">Mark Served</button>
+      </div>`).join('');
+
+    const payLabel = s => ({unpaid:'badge-danger',cash:'badge-success',online:'badge-success',online_pending:'badge-warn'}[s]||'badge-outline');
+    const payText = s => ({unpaid:'Unpaid',cash:'Cash ✓',online:'Online ✓',online_pending:'UPI Pending'}[s]||s);
+    document.getElementById('col-served').innerHTML = served.slice(0,10).map(o => `
+      <div class="kanban-card ${o.paymentStatus==='online_pending'?'border-warn bg-warn':''}">
+        <div class="kanban-card-title">Table ${o.table} <span class="text-muted">#${o.id}</span></div>
+        <div class="text-muted text-sm">Rs ${o.total}</div>
+        <span class="badge ${payLabel(o.paymentStatus)}">${payText(o.paymentStatus)}</span>
+      </div>`).join('');
+  });
+}
+
+function setStatus(orderId, status) {
+  api('/api/orders/'+orderId+'/status', {method:'PATCH', body: JSON.stringify({status})})
+    .then(() => { showToast('Order #'+orderId+' → '+status); loadOrders(); });
+}
+
+function loadInventory() {
+  api('/api/inventory').then(items => {
+    document.getElementById('inv-grid').innerHTML = items.map(item => `
+      <div class="card ${item.quantity<=item.threshold?'border-danger':''}">
+        <div class="inv-card-header">
+          <span class="font-bold">${item.emoji} ${item.name}</span>
+          ${item.quantity<=item.threshold?'<span class="text-danger">⚠ Low</span>':''}
+        </div>
+        <div class="inv-qty">${item.quantity} <span class="text-muted">${item.unit}</span></div>
+        <div class="qty-control mt-2">
+          <button onclick="adjustInv('${item.id}',${item.quantity-1})">−</button>
+          <span>${item.quantity}</span>
+          <button onclick="adjustInv('${item.id}',${item.quantity+1})">+</button>
+        </div>
+      </div>`).join('');
+  });
+}
+
+function adjustInv(id, qty) {
+  if (qty < 0) return;
+  api('/api/inventory/'+id, {method:'PATCH', body: JSON.stringify({quantity: qty})})
+    .then(() => loadInventory());
+}
+
+function checkIn() {
+  api('/api/staff/checkin', {method:'POST'}).then(() => showToast('Checked in!'));
+}
+function checkOut() {
+  api('/api/staff/checkout', {method:'POST'}).then(() => showToast('Checked out!'));
+}
+
+loadOrders();
+setInterval(loadOrders, 5000);
+</script>
+{% endblock %}

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fancy Cafe</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-brand">☕ Fancy Cafe</div>
+  {% if session.get('role') %}
+  <div class="nav-right">
+    <span class="nav-user">{{ session.get('name') }}</span>
+    <button class="btn btn-sm btn-outline" onclick="logout()">Logout</button>
+  </div>
+  {% endif %}
+</nav>
+<main>{% block content %}{% endblock %}</main>
+<div id="toast" class="toast hidden"></div>
+<script>
+function logout() {
+  fetch('/api/auth/logout', {method:'POST'}).then(() => location.href = '/');
+}
+function showToast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + type;
+  setTimeout(() => t.className = 'toast hidden', 3000);
+}
+function api(url, opts={}) {
+  return fetch(url, {headers:{'Content-Type':'application/json'}, ...opts})
+    .then(r => r.json());
+}
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

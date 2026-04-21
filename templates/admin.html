@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container">
+  <div class="mb-4">
+    <h1 class="serif">Admin Dashboard</h1>
+    <p class="text-muted" id="today-date"></p>
+  </div>
+
+  <div class="tabs mb-4" id="admin-tabs">
+    <button class="tab-btn active" onclick="switchTab('overview',this)">Overview</button>
+    <button class="tab-btn" onclick="switchTab('orders',this)">Orders</button>
+    <button class="tab-btn" onclick="switchTab('payments',this)">Payments <span id="pay-badge" class="badge badge-warn hidden">0</span></button>
+    <button class="tab-btn" onclick="switchTab('menu',this)">Menu</button>
+    <button class="tab-btn" onclick="switchTab('inventory',this)">Inventory</button>
+    <button class="tab-btn" onclick="switchTab('attendance',this)">Attendance</button>
+    <button class="tab-btn" onclick="switchTab('payouts',this)">Payouts</button>
+    <button class="tab-btn" onclick="switchTab('settings',this)">Settings</button>
+  </div>
+
+  <div id="tab-overview">
+    <div class="stats-grid" id="stats-grid"></div>
+  </div>
+  <div id="tab-orders" class="hidden"><div id="orders-list"></div></div>
+  <div id="tab-payments" class="hidden">
+    <h3 class="mb-3">⏳ Awaiting Verification</h3>
+    <div id="payments-pending"></div>
+    <h3 class="mt-4 mb-3">✓ Verified Online Payments</h3>
+    <div id="payments-verified"></div>
+  </div>
+  <div id="tab-menu" class="hidden">
+    <div class="card mb-4">
+      <h3 class="mb-3">Add New Item</h3>
+      <div class="form-row">
+        <input id="ni-name" class="input" placeholder="Name">
+        <input id="ni-emoji" class="input" placeholder="Emoji" style="width:80px">
+        <input id="ni-price" class="input" type="number" placeholder="Price (Rs)">
+        <select id="ni-cat" class="input">
+          <option value="hot">Hot</option><option value="cold">Cold</option><option value="food">Food</option>
+        </select>
+        <button class="btn btn-primary" onclick="addMenuItem()">+ Add</button>
+      </div>
+    </div>
+    <div id="menu-list"></div>
+  </div>
+  <div id="tab-inventory" class="hidden"><div id="inv-grid" class="inv-grid"></div></div>
+  <div id="tab-attendance" class="hidden"><div id="att-list"></div></div>
+  <div id="tab-payouts" class="hidden"><div id="payout-list"></div></div>
+  <div id="tab-settings" class="hidden">
+    <div class="settings-grid">
+      <div class="card">
+        <h3 class="mb-3">UPI Payment Settings</h3>
+        <p class="text-muted mb-3">Configure UPI for customer QR payments</p>
+        <div class="form-group">
+          <label class="flex-between"><span>Enable UPI</span>
+            <label class="toggle"><input type="checkbox" id="upi-enabled"><span class="slider"></span></label>
+          </label>
+        </div>
+        <div class="form-group"><label>UPI ID</label>
+          <input id="upi-id-input" class="input" placeholder="example@upi"></div>
+        <div class="form-group"><label>Business Name</label>
+          <input id="upi-name-input" class="input" placeholder="Fancy Cafe"></div>
+        <button class="btn btn-primary" onclick="saveUpi()">Save UPI Settings</button>
+      </div>
+      <div class="card">
+        <h3 class="mb-3">Discount Settings</h3>
+        <p class="text-muted mb-3">Auto-discount for large orders</p>
+        <div class="form-group">
+          <label class="flex-between"><span>Enable Discounts</span>
+            <label class="toggle"><input type="checkbox" id="disc-enabled"><span class="slider"></span></label>
+          </label>
+        </div>
+        <div class="form-group"><label>Min Order (Rs)</label>
+          <input id="disc-threshold" class="input" type="number"></div>
+        <div class="form-group"><label>Discount %</label>
+          <input id="disc-percent" class="input" type="number"></div>
+        <button class="btn btn-primary" onclick="saveDiscount()">Save Discount Settings</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('today-date').textContent = new Date().toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+
+const STAFF = {chef01:'Ravi Kumar',waiter01:'Meera Sharma',waiter02:'Arjun Singh'};
+const DAILY_PAY = {chef01:800,waiter01:600,waiter02:600};
+
+function switchTab(tab, btn) {
+  document.querySelectorAll('#admin-tabs .tab-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  ['overview','orders','payments','menu','inventory','attendance','payouts','settings'].forEach(t => {
+    document.getElementById('tab-'+t).classList.toggle('hidden', t!==tab);
+  });
+  if(tab==='orders') loadOrders();
+  if(tab==='payments') loadPayments();
+  if(tab==='menu') loadMenu();
+  if(tab==='inventory') loadInventory();
+  if(tab==='attendance') loadAttendance();
+  if(tab==='payouts') loadPayouts();
+  if(tab==='settings') loadSettings();
+}
+
+function loadSummary() {
+  api('/api/admin/summary').then(s => {
+    document.getElementById('stats-grid').innerHTML = `
+      <div class="card stat-card"><div class="stat-label">Total Orders</div><div class="stat-val">${s.totalOrders}</div></div>
+      <div class="card stat-card ${s.pendingOrders?'border-danger':''}"><div class="stat-label">Pending</div><div class="stat-val text-danger">${s.pendingOrders}</div></div>
+      <div class="card stat-card"><div class="stat-label">Today Revenue</div><div class="stat-val primary-text">Rs ${s.todayRevenue}</div></div>
+      <div class="card stat-card ${s.unpaidCount?'border-warn':''}"><div class="stat-label">Unpaid Bills</div><div class="stat-val">${s.unpaidCount}</div></div>
+      <div class="card stat-card ${s.lowInventoryCount?'border-danger':''}"><div class="stat-label">Low Stock</div><div class="stat-val">${s.lowInventoryCount}</div></div>
+      <div class="card stat-card"><div class="stat-label">Staff Present</div><div class="stat-val">${s.staffPresent}</div></div>`;
+  });
+}
+
+function loadOrders() {
+  api('/api/orders').then(orders => {
+    document.getElementById('orders-list').innerHTML = orders.map(o => `
+      <div class="card mb-3">
+        <div class="flex-between">
+          <div>
+            <strong>Order #${o.id} — Table ${o.table}</strong>
+            <div class="text-muted text-sm">${o.name} • ${o.time}</div>
+            <div class="mt-2">${o.items.map(i=>`<div class="text-sm">${i.qty}x ${i.name} — Rs ${i.cost}</div>`).join('')}</div>
+            ${o.specialNotes?`<div class="text-sm text-muted mt-1 italic">"${o.specialNotes}"</div>`:''}
+          </div>
+          <div class="text-right" style="min-width:160px">
+            <div class="font-bold">Rs ${o.total}</div>
+            <div class="mt-2">
+              <select class="input input-sm" onchange="setStatus(${o.id},this.value)">
+                <option value="pending" ${o.status==='pending'?'selected':''}>🕐 Pending</option>
+                <option value="preparing" ${o.status==='preparing'?'selected':''}>🍳 Preparing</option>
+                <option value="served" ${o.status==='served'?'selected':''}>✅ Served</option>
+              </select>
+            </div>
+            <div class="mt-2">
+              <select class="input input-sm" onchange="setPayment(${o.id},this.value)">
+                <option value="unpaid" ${o.paymentStatus==='unpaid'?'selected':''}>Unpaid</option>
+                <option value="cash" ${o.paymentStatus==='cash'?'selected':''}>Cash</option>
+                <option value="online_pending" ${o.paymentStatus==='online_pending'?'selected':''}>UPI Pending</option>
+                <option value="online" ${o.paymentStatus==='online'?'selected':''}>Online ✓</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>`).join('') || '<p class="text-muted">No orders yet</p>';
+  });
+}
+
+function statusBadge(s) { return {pending:'badge-outline',preparing:'badge-info',served:'badge-success'}[s]||'badge-outline'; }
+function setStatus(id, status) {
+  api('/api/orders/'+id+'/status',{method:'PATCH',body:JSON.stringify({status})})
+    .then(()=>{ showToast('Status updated'); loadSummary(); });
+}
+function setPayment(id, status) {
+  api('/api/orders/'+id+'/payment',{method:'PATCH',body:JSON.stringify({status})})
+    .then(()=>{ showToast('Payment updated'); loadPayments(); });
+}
+
+function loadPayments() {
+  api('/api/orders/online-payments').then(ops => {
+    const pending = ops.filter(o=>o.paymentStatus==='online_pending');
+    const verified = ops.filter(o=>o.paymentStatus==='online');
+    const badge = document.getElementById('pay-badge');
+    badge.textContent = pending.length;
+    badge.classList.toggle('hidden', pending.length===0);
+
+    document.getElementById('payments-pending').innerHTML = pending.length===0
+      ? '<div class="card text-center text-muted p-4">No pending payments</div>'
+      : pending.map(o=>`<div class="card mb-3 border-warn">
+          <div class="flex-between">
+            <div>
+              <strong>Order #${o.id} — Table ${o.table}</strong>
+              <div class="text-sm text-muted">${o.name} • ${o.time}</div>
+              <div class="mt-2">${o.items.map(i=>`<div class="text-sm">${i.qty}x ${i.name}</div>`).join('')}</div>
+              <div class="font-bold primary-text mt-2">Rs ${o.total}</div>
+            </div>
+            <div class="flex flex-col gap-2">
+              <button class="btn btn-success" onclick="setPayment(${o.id},'online');loadPayments()">✓ Verify</button>
+              <button class="btn btn-outline text-danger" onclick="setPayment(${o.id},'unpaid');loadPayments()">✕ Reject</button>
+            </div>
+          </div>
+        </div>`).join('');
+
+    document.getElementById('payments-verified').innerHTML = verified.length===0
+      ? '<div class="card text-center text-muted p-4">No verified payments yet</div>'
+      : verified.map(o=>`<div class="card mb-2 border-success">
+          <div class="flex-between">
+            <div><strong>Order #${o.id} — Table ${o.table}</strong>
+              <div class="text-sm text-muted">${o.name} • ${o.time}</div></div>
+            <div><strong class="text-success">Rs ${o.total}</strong><br><span class="badge badge-success">Verified ✓</span></div>
+          </div>
+        </div>`).join('');
+  });
+}
+
+function loadMenu() {
+  api('/api/menu').then(items => {
+    document.getElementById('menu-list').innerHTML = items.map(item=>`
+      <div class="card mb-2" id="mi-${item.id}">
+        <div class="flex-between">
+          <div class="flex gap-3"><span class="menu-emoji">${item.emoji}</span>
+            <div><strong>${item.name}</strong><div class="text-muted text-sm capitalize">${item.category}</div></div>
+          </div>
+          <div class="flex gap-3 items-center">
+            <strong class="primary-text">Rs ${item.price}</strong>
+            <button class="btn btn-sm btn-outline" onclick="editItem('${item.id}','${item.name}','${item.emoji}',${item.price},'${item.category}')">✏</button>
+            <button class="btn btn-sm btn-danger-outline" onclick="deleteItem('${item.id}')">🗑</button>
+          </div>
+        </div>
+      </div>`).join('');
+  });
+}
+
+function addMenuItem() {
+  const name=document.getElementById('ni-name').value.trim();
+  const emoji=document.getElementById('ni-emoji').value||'🍽️';
+  const price=document.getElementById('ni-price').value;
+  const category=document.getElementById('ni-cat').value;
+  if(!name||!price){showToast('Fill name and price','error');return;}
+  api('/api/menu',{method:'POST',body:JSON.stringify({name,emoji,price:Number(price),category})})
+    .then(()=>{showToast('Item added');loadMenu();
+      document.getElementById('ni-name').value='';document.getElementById('ni-price').value='';});
+}
+
+function editItem(id,name,emoji,price,cat) {
+  const nn=prompt('Name:',name); if(nn===null)return;
+  const np=prompt('Price:',price); if(np===null)return;
+  const ne=prompt('Emoji:',emoji)||emoji;
+  api('/api/menu/'+id,{method:'PATCH',body:JSON.stringify({name:nn,price:Number(np),emoji:ne,category:cat})})
+    .then(()=>{showToast('Updated');loadMenu();});
+}
+
+function deleteItem(id) {
+  if(!confirm('Delete this item?'))return;
+  api('/api/menu/'+id,{method:'DELETE'}).then(()=>{showToast('Deleted');loadMenu();});
+}
+
+function loadInventory() {
+  api('/api/inventory').then(items=>{
+    document.getElementById('inv-grid').innerHTML = items.map(i=>`
+      <div class="card ${i.quantity<=i.threshold?'border-danger':''}">
+        <div class="inv-card-header"><span>${i.emoji} ${i.name}</span>${i.quantity<=i.threshold?'<span class="text-danger">⚠</span>':''}</div>
+        <div class="inv-qty">${i.quantity} <span class="text-muted">${i.unit}</span></div>
+        <div class="text-muted text-sm">Threshold: ${i.threshold} ${i.unit}</div>
+      </div>`).join('');
+  });
+}
+
+function loadAttendance() {
+  api('/api/staff/attendance').then(att=>{
+    const today = new Date().toISOString().slice(0,10);
+    document.getElementById('att-list').innerHTML = Object.keys(STAFF).map(sid=>{
+      const days = att[sid]||{};
+      const td = days[today]||{};
+      return `<div class="card mb-3">
+        <div class="flex-between">
+          <div><strong>${STAFF[sid]}</strong><div class="text-muted text-sm">${sid}</div></div>
+          <div class="text-right">
+            ${td.checkIn?`<span class="badge badge-success">In: ${td.checkIn}</span>`:'<span class="badge badge-outline">Not checked in</span>'}
+            ${td.checkOut?`<span class="badge badge-info">Out: ${td.checkOut}</span>`:''}
+          </div>
+        </div>
+        <div class="mt-3 border-top pt-2">
+          <div class="text-sm text-muted mb-1">Recent</div>
+          ${Object.entries(days).slice(-3).reverse().map(([d,r])=>`<div class="flex-between text-sm"><span class="text-muted">${d}</span><span>${r.checkIn||'—'} → ${r.checkOut||'—'}</span></div>`).join('')}
+        </div>
+      </div>`;
+    }).join('');
+  });
+}
+
+function loadPayouts() {
+  api('/api/staff/payouts').then(po=>{
+    const today = new Date().toISOString().slice(0,10);
+    document.getElementById('payout-list').innerHTML = Object.keys(STAFF).map(sid=>{
+      const days = po[sid]||{};
+      const td = days[today];
+      return `<div class="card mb-3">
+        <div class="flex-between">
+          <div><strong>${STAFF[sid]}</strong><div class="text-muted text-sm">Rs ${DAILY_PAY[sid]}/day</div></div>
+          <div class="flex items-center gap-3">
+            ${td?`<span class="badge ${td.paid?'badge-success':'badge-danger'}">${td.paid?'Paid Rs '+td.amount:'Pending Rs '+td.amount}</span>`:'<span class="badge badge-outline">No payout</span>'}
+            ${(!td||!td.paid)?`<button class="btn btn-sm btn-primary" onclick="markPaid('${sid}')">Mark Paid</button>`:''}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  });
+}
+
+function markPaid(sid) {
+  const today = new Date().toISOString().slice(0,10);
+  api('/api/admin/payouts',{method:'POST',body:JSON.stringify({staffId:sid,date:today,paid:true})})
+    .then(()=>{showToast('Payout marked');loadPayouts();});
+}
+
+function loadSettings() {
+  api('/api/admin/upi-settings').then(s=>{
+    document.getElementById('upi-enabled').checked=s.enabled;
+    document.getElementById('upi-id-input').value=s.upi_id||'';
+    document.getElementById('upi-name-input').value=s.name||'';
+  });
+  api('/api/admin/discount-settings').then(s=>{
+    document.getElementById('disc-enabled').checked=s.enabled;
+    document.getElementById('disc-threshold').value=s.threshold;
+    document.getElementById('disc-percent').value=s.percent;
+  });
+}
+
+function saveUpi() {
+  const upiId=document.getElementById('upi-id-input').value;
+  const name=document.getElementById('upi-name-input').value;
+  const enabled=document.getElementById('upi-enabled').checked;
+  api('/api/admin/upi-settings',{method:'PATCH',body:JSON.stringify({upiId,name,enabled})})
+    .then(()=>showToast('UPI settings saved'));
+}
+
+function saveDiscount() {
+  const threshold=Number(document.getElementById('disc-threshold').value);
+  const percent=Number(document.getElementById('disc-percent').value);
+  const enabled=document.getElementById('disc-enabled').checked;
+  api('/api/admin/discount-settings',{method:'PATCH',body:JSON.stringify({threshold,percent,enabled})})
+    .then(()=>showToast('Discount settings saved'));
+}
+
+loadSummary();
+loadPayments();
+setInterval(()=>{loadSummary();loadPayments();}, 10000);
+</script>
+{% endblock %}
